@@ -1,0 +1,34 @@
+-- A vault `cancel` only works on a receipt of that same vault: owned by the program, PVREC magic,
+-- bound to the acted-on vault, and its shares/vault/owner fields untouched by the cancel.
+from Prim.Native.Nat use ◌≤◌
+from std.Bool use true, false
+from std.Path use ◌≡◌, refl
+from svm.Account use Db, Ix, key, fld, ok, allOk, isDup, nAccs, nonDup-ne
+from svm.Contract use fx, step-ok
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from perc.Vault.Layout use VR_vault, VR_magic, VR_shares, VR_owner, MAGIC_PVREC
+from perc.Vault.Module use cancelW, cancelChecks, cancelEffects, accrue, vaultChecks, vrecChecks
+from perc.Ins.Module use nonDup, len
+
+pub cancel-binds-vault : (ix : Ix) (db db' : Db) → cancelW ix db ≡ ok db' →
+    (fld 32 db (key ix 1) VR_vault ≡ key ix 0) × ((db (key ix 1)).owner ≡ ix.prog) × (fld 4 db (key ix 1) VR_magic ≡ MAGIC_PVREC)
+  × (fld 8 db' (key ix 1) VR_shares ≡ fld 8 db (key ix 1) VR_shares)
+  × (fld 32 db' (key ix 1) VR_vault ≡ fld 32 db (key ix 1) VR_vault)
+  × (fld 32 db' (key ix 1) VR_owner ≡ fld 32 db (key ix 1) VR_owner)
+unfolding cancelW
+cancel-binds-vault ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (eqb (fld 32 db (key ix 1) VR_vault) (key ix 0) ≡ true)
+        × (eqb (db (key ix 1)).owner ix.prog ≡ true)
+        × (eqb (fld 4 db (key ix 1) VR_magic) MAGIC_PVREC ≡ true)
+        × (isDup ix 1 ≡ false) × (3 ≤ nAccs ix)
+        × (length (db (key ix 1)).bytes ≡ 152)
+        = unfold cancelChecks vaultChecks vrecChecks nonDup allOk len in grind_qf q.0 in
+  let rq : eqb (key ix 1) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 1 0 c.3 omega omega) in
+  ( (eqb-eq-true_iff _ _).0 c.0
+  , (eqb-eq-true_iff _ _).0 c.1
+  , (eqb-eq-true_iff _ _).0 c.2
+  , rw (← q.1) (unfold cancelEffects accrue in simp (fx, rq, c.5) refl)
+  , rw (← q.1) (unfold cancelEffects accrue in simp (fx, rq, c.5) refl)
+  , rw (← q.1) (unfold cancelEffects accrue in simp (fx, rq, c.5) refl) )

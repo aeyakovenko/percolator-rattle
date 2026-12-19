@@ -1,0 +1,30 @@
+-- Cancelling an insurance exit touches only the queue state and restarts the risk clock: it never
+-- changes the receipt's shares, pool binding, or owner, and the receipt it acts on is a genuine,
+-- live insurance receipt owned by the caller's program.
+from Prim.Native.Nat use ℕ
+from svm.Account use Db, Ix, key, fld, ok, allOk
+from svm.Contract use fx, step-ok
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+from perc.Ins.Layout use R_shares, R_magic, R_pool, R_owner, MAGIC_INS_RECPT
+from perc.Ins.Module use cancel, cancelChecks, cancelEffects, nonDup, len
+
+pub cancel-keeps-shares : (ix : Ix) (db db' : Db) → cancel ix db ≡ ok db' →
+    (fld 8 db' (key ix 0) R_shares ≡ fld 8 db (key ix 0) R_shares)
+  × (fld 32 db' (key ix 0) R_pool ≡ fld 32 db (key ix 0) R_pool)
+  × (fld 32 db' (key ix 0) R_owner ≡ fld 32 db (key ix 0) R_owner)
+  × ((db (key ix 0)).owner ≡ ix.prog) × (fld 4 db (key ix 0) R_magic ≡ MAGIC_INS_RECPT)
+unfolding cancel
+cancel-keeps-shares ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (eqb (db (key ix 0)).owner ix.prog ≡ true)
+        × (eqb (fld 4 db (key ix 0) R_magic) MAGIC_INS_RECPT ≡ true)
+        × (length (db (key ix 0)).bytes ≡ 136)
+        = unfold cancelChecks nonDup allOk len in grind_qf q.0 in
+  ( rw (← q.1) (unfold cancelEffects in simp (fx, c.2) refl)
+  , rw (← q.1) (unfold cancelEffects in simp (fx, c.2) refl)
+  , rw (← q.1) (unfold cancelEffects in simp (fx, c.2) refl)
+  , (eqb-eq-true_iff _ _).0 c.0
+  , (eqb-eq-true_iff _ _).0 c.1 )

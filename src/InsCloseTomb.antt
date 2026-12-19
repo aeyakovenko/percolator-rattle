@@ -1,0 +1,38 @@
+-- A closed receipt is a dead tombstone before the transaction ends: the account closeReceipt
+-- acts on was owned by the program and carried the receipt magic, and in the handler's own
+-- output db' it carries the closed magic, zero shares, zero lamports, and is still program-owned.
+from Prim.Native.Nat use ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use true, false
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from svm.Account use Db, Ix, key, fld, ok, allOk, isDup, nAccs, nonDup-ne
+from svm.Contract use fx, step-ok, closeEffs, close-lamports, apply-owner
+from perc.Ins.Layout use R_magic, R_shares, MAGIC_INS_RECPT, MAGIC_CLOSED
+from perc.Ins.Module use closeReceipt, closeChecks, nonDup, len
+
+pub close-tombstone : (ix : Ix) (db db' : Db) → closeReceipt ix db ≡ ok db' →
+    ((db (key ix 0)).owner ≡ ix.prog) × (fld 4 db (key ix 0) R_magic ≡ MAGIC_INS_RECPT)
+  × (fld 4 db' (key ix 0) R_magic ≡ MAGIC_CLOSED) × (fld 8 db' (key ix 0) R_shares ≡ 0)
+  × ((db' (key ix 0)).lamports ≡ 0) × ((db' (key ix 0)).owner ≡ ix.prog)
+unfolding closeReceipt
+close-tombstone ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (2 ≤ nAccs ix) × (isDup ix 0 ≡ false) × (isDup ix 1 ≡ false) × (svm.Account.isWritable ix 0 ≡ true)
+        × (svm.Account.isWritable ix 1 ≡ true) × (svm.Account.isSigner ix 1 ≡ true)
+        × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (len db (key ix 0)) perc.Ins.Layout.REC_SIZE ≡ true)
+        × (eqb (fld 4 db (key ix 0) R_magic) MAGIC_INS_RECPT ≡ true)
+        × (eqb (fld 32 db (key ix 0) perc.Ins.Layout.R_owner) (key ix 1) ≡ true)
+        × (eqb (fld 8 db (key ix 0) R_shares) 0 ≡ true)
+        = unfold closeChecks nonDup allOk in grind_qf q.0 in
+  let ro : key ix 0 ≡ key ix 1 → ⊥ = λ e. nonDup-ne ix 1 0 c.2 omega omega (sym e) in
+  let L = close-lamports db (key ix 0) (key ix 1) MAGIC_CLOSED ro in
+  let lenFact : length (db (key ix 0)).bytes ≡ perc.Ins.Layout.REC_SIZE
+      = unfold len in (eqb-eq-true_iff _ _).0 c.7 in
+  ( (eqb-eq-true_iff _ _).0 c.6
+  , (eqb-eq-true_iff _ _).0 c.8
+  , rw (← q.1) (unfold closeEffs in simp (fx, lenFact) refl)
+  , rw (← q.1) (unfold closeEffs in simp (fx, lenFact) refl)
+  , rw (← q.1) L.1
+  , rw (← q.1) (apply-owner (closeEffs db (key ix 0) (key ix 1) MAGIC_CLOSED) db (key ix 0)
+      ∙ (eqb-eq-true_iff _ _).0 c.6) )

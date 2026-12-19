@@ -1,0 +1,34 @@
+-- An exit request is bound to the LP's own pool and keeps the shares: the RequestWithdraw
+-- handler requires a positive request not exceeding the receipt's shares, the receipt bound
+-- to the claimed pool, the claimed pool bound to the claimed market, and its effects never
+-- touch R_shares (percolator-lean compiled_requestWithdraw_locks_timer / ins_request_locks_cap_compiled).
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use length
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, fld, ok, allOk
+from svm.Contract use fx, step-ok, apply, apply1
+from perc.Ins.Layout use R_shares, R_pool, P_market
+from perc.Ins.Module use requestWithdraw, requestChecks, requestEffects, poolChecks, receiptChecks, nonDup, len, mulDivOk
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+pub request-binds-and-keeps : (ix : Ix) (db db' : Db) → requestWithdraw ix db ≡ ok db' →
+    (0 < rd 8 ix.ixd 1) × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 1) R_shares)
+  × (fld 32 db (key ix 1) R_pool ≡ key ix 0)
+  × (key ix 3 ≡ fld 32 db (key ix 0) P_market)
+  × (fld 8 db' (key ix 1) R_shares ≡ fld 8 db (key ix 1) R_shares)
+unfolding requestWithdraw
+request-binds-and-keeps ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (ltb 0 (rd 8 ix.ixd 1) ≡ true) × (leb (rd 8 ix.ixd 1) (fld 8 db (key ix 1) R_shares) ≡ true)
+        × (eqb (fld 32 db (key ix 1) R_pool) (key ix 0) ≡ true)
+        × (eqb (key ix 3) (fld 32 db (key ix 0) P_market) ≡ true)
+        × (length (db (key ix 1)).bytes ≡ 136)
+        = unfold requestChecks poolChecks receiptChecks nonDup allOk mulDivOk len perc.Ins.Module.mktLoads svm.Account.loads in grind_qf q.0 in
+  ( (ltb-eq-true_iff _ _).0 c.0
+  , (leb-eq-true_iff _ _).0 c.1
+  , (eqb-eq-true_iff _ _).0 c.2
+  , (eqb-eq-true_iff _ _).0 c.3
+  , rw (← q.1) (unfold requestEffects apply apply1 in simp (fx, c.4) refl)
+  )
